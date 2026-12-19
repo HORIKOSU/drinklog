@@ -61,6 +61,9 @@ header.app-header .wrap{max-width:608px; margin:0 auto; padding:0}
 .brand .logo{font-size:26px}
 .brand h1{font-size:21px; letter-spacing:.08em; color:var(--gold)}
 .brand .tagline{margin:3px 0 0; font-size:12px; color:var(--on-dark-2)}
+.open-count{margin-left:auto; text-align:right; line-height:1.15; flex:none}
+.open-count small{display:block; font-size:10.5px; font-weight:700; color:var(--on-dark-2)}
+.open-count b{font-size:19px; font-weight:800; color:var(--gold); font-variant-numeric:tabular-nums}
 
 /* hero card */
 .card.hero-card{background:radial-gradient(120% 140% at 100% 0%,rgba(217,171,95,0.16) 0%,transparent 55%),linear-gradient(135deg,#2a2018,#1c1510); border:1px solid rgba(217,171,95,0.22); box-shadow:var(--shadow-dark); display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap}
@@ -247,6 +250,8 @@ input:not([type=range]):not([type=file]),select,textarea{font-size:16px !importa
 .tm-pop .tp-close:active{background:var(--surface-input)}
 .tm-pop .tp-name{padding-right:26px; font-family:var(--serif); font-size:14px; font-weight:800; color:var(--ink-1); line-height:1.35; word-break:break-all}
 .tm-pop .tp-sub{display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-top:3px; font-size:11.5px; font-weight:800}
+.tm-pop .tp-prod{font-size:11.5px; font-weight:700; color:var(--ink-3); margin-top:1px; padding-right:26px}
+.tm-pop .tp-type{background:var(--surface-input); color:var(--ink-1); border-radius:999px; padding:1px 9px; font-size:11.5px}
 .tm-pop .tp-wish{color:var(--wish)}
 .tm-pop .tp-taste{margin-top:6px; font-weight:700; color:var(--ink-1); line-height:1.5}
 .tm-pop .sn-tags{margin-top:6px}
@@ -498,6 +503,7 @@ nav.bottom-nav button:focus-visible{outline:2px solid var(--accent); outline-off
         <h1>DrinkLog</h1>
         <p class="tagline">ビール・日本酒・焼酎・ワインの記録</p>
       </div>
+      <div class="open-count" id="openCount" hidden><small>開いた回数</small><b id="openCountNum">0</b></div>
     </div>
   </div>
 </header>
@@ -696,6 +702,7 @@ nav.bottom-nav button:focus-visible{outline:2px solid var(--accent); outline-off
       <textarea id="importPaste" placeholder="または、書き出したJSONの中身をここに貼り付けて「貼り付けた内容を読み込む」を押してください"></textarea>
       <button class="data-btn" id="importPasteBtn" style="width:100%; margin-top:8px">貼り付けた内容を読み込む</button>
       <p class="data-note" id="dataCount"></p>
+      <p class="data-note" id="openStat"></p>
     </div>
     <div class="card">
       <div class="card-head"><h2>楽天市場で銘柄を検索</h2><span class="status-badge" id="rakutenBadge">未設定</span></div>
@@ -2181,6 +2188,11 @@ function autoFillDetail(){
 }
 document.getElementById("detailFields").addEventListener("change", function(e){ if(e.target && e.target.dataset){ e.target.dataset.auto = ""; } });
 document.getElementById("detailFields").addEventListener("input", function(e){ if(e.target && e.target.dataset){ e.target.dataset.auto = ""; } });
+/* 種類(純米など)の表示用。保存された詳細を優先し、空なら名前から推測する */
+function typeChips(r, cat){
+  var g = guessDetailFromName(cat.id, r.name), d = r.detail || {};
+  return (cat.detail||[]).map(function(f){ var v = d[f.key] || g[f.key]; return (v && v!=="その他") ? '<span class="tp-type">'+escHtml(String(v))+'</span>' : ''; }).join("");
+}
 function updateDispHint(){
   var el = document.getElementById("fDisp"), n = document.getElementById("fName").value.trim();
   el.placeholder = n ? ("自動: "+shortName(n, selectedCategory)) : "空欄なら自動で短くします";
@@ -2347,20 +2359,17 @@ function shortName(name, cat, disp){
     var mi = sakeMatchInfo(name);
     if(mi && mi.tok){
       var ts = String(name||"").normalize("NFKC").split(/[\s\u3000]+/).filter(function(x){ return x; });
-      if(mi.idx>0){
-        var o2 = [ts[mi.idx]];
-        for(var k=mi.idx+1;k<ts.length;k++){
-          if(/^(\d+(\.\d+)?\s*(ml|l|ℓ|リットル|本|缶|パック|g|cm)|[!?]|.*(瓶|箱|送料|ギフト|化粧|ケース|入り|セット).*)$/i.test(ts[k])) break;
-          if(Array.from(o2.join(" ")+" "+ts[k]).length>12) break;
-          o2.push(ts[k]);
-        }
-        return o2.join(" ");
-      }
+      if(mi.idx>=0) return ts[mi.idx]; /* 銘柄(例: 久保田)だけを出す。種類や商品名は別に表示 */
       if(mi.idx<0) return mi.tok;
     }
   }
   var raw = String(name||"").trim(), t = raw.replace(/[【\[(（][^】\])）]*[】\])）]/g," ").replace(/[\u3000\s]+/g," ").trim() || raw;
   var toks = t.split(" "), out = [];
+  /* 種類(純米・赤・焼酎など)や読み仮名・数字だけの語は、名前に含めない(種類は別のタグで出す) */
+  var TYPE_TOK = { sake:/^日本酒$|^(特別)?(純米大吟醸|純米吟醸|大吟醸|吟醸|純米|本醸造|普通酒|特定名称酒)\d*[%％]?$|^\d+[%％]?$/,
+    shochu:/^(本格|乙類)?(芋|麦|米|黒糖|そば|蕎麦)?焼酎$/, wine:/^(赤|白|ロゼ|スパークリング|オレンジ)(ワイン)?$|^ワイン$/, beer:/^(生)?ビール$|^発泡酒$|^(新)?ジャンル$/ };
+  var tt = TYPE_TOK[cat], kept = toks.filter(function(x, ix){ return !(tt && tt.test(x)) && !(cat==="sake" && ix>0 && /^[ぁ-ゟー]+$/.test(x)); });
+  if(kept.length) toks = kept;
   /* 先頭がメーカー名・蔵元名(例: サッポロビール、〇〇酒造)で、後ろに銘柄らしい語が続く時は、メーカー名を省く */
   var maker = /^(サッポロ|アサヒ|キリン|サントリー|オリオン|宝|ニッカ|メルシャン|サッポロビール|アサヒビール|キリンビール|サントリービール|オリオンビール|宝酒造|雲海酒造|霧島酒造)$|(酒造|酒造店|ブルワリー|ブルーイング|醸造所?|ワイナリー|蒸留所|酒店|商店)$/, pref = /^(北海道|青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|東京|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|滋賀|京都|大阪|兵庫|奈良|和歌山|鳥取|島根|岡山|広島|山口|徳島|香川|愛媛|高知|福岡|佐賀|長崎|熊本|大分|宮崎|鹿児島|沖縄)[県府都道]?$/;
   while(toks.length>1 && (maker.test(toks[0]) || pref.test(toks[0]))) toks.shift();
@@ -2372,6 +2381,22 @@ function shortName(name, cat, disp){
   }
   var r = out.join(" ");
   return Array.from(r).length>14 ? Array.from(r).slice(0,14).join("")+"…" : r;
+}
+/* 日本酒の商品名(銘柄の後ろの語。例: 久保田 → 千寿)。種類・読み仮名・数字・容量などは除く */
+function sakeProduct(name, cat, disp){
+  if(cat!=="sake" || !SAKE_DB || (disp && String(disp).trim())) return "";
+  var mi = sakeMatchInfo(name); if(!mi || !mi.tok || mi.idx<0) return "";
+  var ts = String(name||"").normalize("NFKC").replace(/[【\[(（][^】\])）]*[】\])）]/g," ").split(/[\s\u3000]+/).filter(function(x){ return x; });
+  var bi = ts.indexOf(mi.tok); if(bi<0) return "";
+  var typeRe = /^日本酒$|^(特別)?(純米大吟醸|純米吟醸|大吟醸|吟醸|純米|本醸造|普通酒|特定名称酒)\d*[%％]?$|^\d+[%％]?$/, stopRe = /^(\d+(\.\d+)?\s*(ml|l|ℓ|リットル|本|缶|パック|g|cm)|[!?]|.*(瓶|箱|送料|ギフト|化粧|ケース|入り|セット|送料無料).*)$/i, out = [];
+  for(var k=bi+1;k<ts.length;k++){
+    var w = ts[k];
+    if(stopRe.test(w)) break;
+    if(typeRe.test(w) || /^[ぁ-ゟー]+$/.test(w)) continue;
+    if(Array.from(out.join(" ")+" "+w).length>12) break;
+    out.push(w);
+  }
+  return out.join(" ");
 }
 var uiMapMode = "drank", mapAnim = true, uiMapZoom = true;
 /* 代表的なスタイルの目安位置(銘柄名・種類からの予想ルールの基準点。実測データではない) */
@@ -2518,8 +2543,8 @@ function renderTasteMap(){
   var sp0 = all.filter(function(p){ return p.id===uiMapSel; })[0], popHtml = "";
   if(sp0 && m.selPos){
     var pr = sp0.rec, pc = CAT_BY_ID[pr.category] || CATEGORIES[0], pw = sp0.shape==="d";
-    popHtml = '<div class="tm-pop" id="tmPop"><button type="button" class="tp-close" id="tmPopClose" aria-label="閉じる"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3 L11 11 M11 3 L3 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button><div class="tp-name">'+escHtml(shortName(pr.name, pr.category, pr.disp))+'</div>'
-      + '<div class="tp-sub"><span style="color:var('+pc.c+')">'+pc.label+'</span>'+(pw ? '<span class="tp-wish">◆ 飲みたい</span>' : '<span class="tp-star">'+starsStr(pr.rating)+'</span>')+(pr.origin ? '<span>'+escHtml(pr.origin)+'</span>' : '')+'</div>'
+    popHtml = '<div class="tm-pop" id="tmPop"><button type="button" class="tp-close" id="tmPopClose" aria-label="閉じる"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3 L11 11 M11 3 L3 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button><div class="tp-name">'+escHtml(shortName(pr.name, pr.category, pr.disp))+'</div>'+(sakeProduct(pr.name, pr.category, pr.disp) ? '<div class="tp-prod">'+escHtml(sakeProduct(pr.name, pr.category, pr.disp))+'</div>' : '')
+      + '<div class="tp-sub"><span style="color:var('+pc.c+')">'+pc.label+'</span>'+typeChips(pr, pc)+(pw ? '<span class="tp-wish">◆ 飲みたい</span>' : '<span class="tp-star">'+starsStr(pr.rating)+'</span>')+(pr.origin ? '<span>'+escHtml(pr.origin)+'</span>' : '')+'</div>'
       + (skView
         ? snTags(sp0.t.sn)+'<div class="sn-rows">'+SAKE_LABELS.map(function(l,i){ var v = sp0.t.sn[i]; return '<div class="sn-row"><span>'+l+'</span><div class="sn-bar"><i style="width:'+Math.min(100,v/90*100)+'%"></i><b style="left:'+Math.min(100,SAKE_DB.mean[i]/90*100)+'%"></b></div><em>'+v+'</em></div>'; }).join('')+'</div><div class="sn-cap">黒い線は、さけのわ全銘柄の平均</div>'
         : '<div class="tp-taste">'+escHtml(tasteText(pr.taste))+'</div>'+(pr.taste && pr.taste.est ? '<div class="sn-cap">'+(pr.taste.low ? '仮置き(手掛かりがなく標準の位置)' : '予想(銘柄名・種類から)')+'</div>' : ''))
@@ -3315,6 +3340,31 @@ function renderAll(){
   renderHistory();
   renderDataTab();
 }
+/* ---------- 開いた回数(この端末だけ。30分以上あけて開き直したら+1) ---------- */
+var OPEN_KEY = "drinklog_opens_v1", OPEN_GAP = 30*60*1000;
+function bumpOpenCount(){
+  var o = { count:0, first:0, last:0 }, now = Date.now();
+  try{
+    var raw = localStorage.getItem(OPEN_KEY);
+    if(raw){ var p = JSON.parse(raw); if(p && typeof p.count==="number") o = { count:p.count, first:p.first||0, last:p.last||0 }; }
+  }catch(e){}
+  if(!o.first) o.first = now;
+  if(!o.last || now-o.last > OPEN_GAP) o.count += 1;
+  o.last = now;
+  try{ localStorage.setItem(OPEN_KEY, JSON.stringify(o)); }catch(e){}
+  return o;
+}
+function showOpenCount(o){
+  var box = document.getElementById("openCount");
+  document.getElementById("openCountNum").textContent = String(o.count);
+  box.hidden = false;
+  var f = new Date(o.first);
+  var st = document.getElementById("openStat");
+  if(st) st.textContent = "このアプリを開いた回数: "+o.count+"回(この端末のみ。"+f.getFullYear()+"/"+(f.getMonth()+1)+"/"+f.getDate()+" から数えています)";
+}
+showOpenCount(bumpOpenCount());
+document.addEventListener("visibilitychange", function(){ if(document.visibilityState==="visible") showOpenCount(bumpOpenCount()); });
+
 state = loadState();
 resetForm();
 renderAll();
