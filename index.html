@@ -7,6 +7,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <meta name="theme-color" content="#f8f7f4">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">
+<meta name="apple-mobile-web-app-title" content="DrinkLog">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -244,6 +247,15 @@ input:not([type=range]):not([type=file]),select,textarea{font-size:16px !importa
 #tasteMapWrap{margin-top:12px; position:relative}
 .tm-pop{position:absolute; z-index:5; background:var(--surface-1); border:1px solid var(--hairline); border-radius:14px; padding:10px 12px 11px; box-shadow:0 6px 22px rgba(0,0,0,.16); font-size:12px; color:var(--ink-2)}
 .tm-pop .tp-edit{display:block; width:100%; margin-top:10px; padding:8px 0; border:1.5px solid var(--accent); border-radius:var(--r-pill); background:var(--surface-1); color:var(--accent); font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer}
+.tm-pop .tp-img{height:88px; margin:-2px -2px 9px; border-radius:10px; overflow:hidden; background:#fff; border:1px solid var(--hairline)}
+.tm-pop .tp-img img{width:100%; height:100%; object-fit:contain; display:block}
+.tm-pop .tp-img.own img{object-fit:cover}
+.tm-pop.has-img .tp-close{background:rgba(255,255,255,.9); box-shadow:0 1px 4px rgba(0,0,0,.18); top:6px; right:6px; width:32px; height:32px}
+.tm-pop.has-img .tp-name{padding-right:0}
+.tm-pop .tp-photo-row{display:flex; gap:8px; margin-top:10px}
+.tm-pop .tp-photo{flex:1; display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 0; border:1.5px solid var(--hairline); border-radius:var(--r-pill); background:var(--surface-input); color:var(--ink-2); font-family:inherit; font-size:12px; font-weight:800; cursor:pointer}
+.tm-pop .tp-photo .ic{width:15px; height:15px}
+.tm-pop .tp-photo.del{flex:0 0 auto; padding:7px 14px; color:var(--danger)}
 .tm-pop .tp-edit:active{background:var(--accent); color:var(--on-accent)}
 .tm-pop .tp-close{position:absolute; top:2px; right:2px; width:36px; height:36px; display:flex; align-items:center; justify-content:center; border:0; background:transparent; color:var(--ink-2); cursor:pointer; border-radius:50%}
 .tm-pop .tp-close svg{width:14px; height:14px}
@@ -779,6 +791,7 @@ nav.bottom-nav button:focus-visible{outline:2px solid var(--accent); outline-off
   </button>
 </nav>
 
+<input type="file" id="tmPhotoInput" accept="image/*" hidden>
 <div class="toast" id="toast"></div>
 </div>
 
@@ -1069,9 +1082,8 @@ document.getElementById("starInput").addEventListener("click", function(e){
   });
 })();
 
-document.getElementById("fPhoto").addEventListener("change", function(e){
-  var file = e.target.files && e.target.files[0];
-  if(!file) return;
+/* 写真を縮小してdataURLにする(追加画面・マップのポップで共通) */
+function shrinkPhotoFile(file, done){
   var reader = new FileReader();
   reader.onload = function(ev){
     var img = new Image();
@@ -1083,12 +1095,17 @@ document.getElementById("fPhoto").addEventListener("change", function(e){
       var canvas = document.createElement("canvas");
       canvas.width = w; canvas.height = h;
       canvas.getContext("2d").drawImage(img,0,0,w,h);
-      pendingPhoto = canvas.toDataURL("image/jpeg", 0.72);
-      updatePhotoPreview();
+      done(canvas.toDataURL("image/jpeg", 0.72));
     };
+    img.onerror = function(){ showToast("この画像は読み込めませんでした"); };
     img.src = ev.target.result;
   };
   reader.readAsDataURL(file);
+}
+document.getElementById("fPhoto").addEventListener("change", function(e){
+  var file = e.target.files && e.target.files[0];
+  if(!file) return;
+  shrinkPhotoFile(file, function(url){ pendingPhoto = url; updatePhotoPreview(); });
 });
 document.getElementById("photoClearBtn").addEventListener("click", function(){
   if(pendingPhoto){ pendingPhoto = null; } else { pendingImage = null; }
@@ -1806,7 +1823,7 @@ function submitWish(name){
     abv: abvVal==="" ? null : Number(abvVal),
     origin: document.getElementById("fOrigin").value.trim(),
     taste: cleanTaste(ft), detail: detail,
-    image: pendingPhoto || pendingImage || null,
+    image: pendingImage || null, photo: pendingPhoto || null,
     memo: memoVal, tags: tags
   };
   if(editingWishId){
@@ -1832,7 +1849,7 @@ function startEditWish(id){
   setWishMode(true);
   editingWishId = id;
   selectedCategory = w.category;
-  pendingImage = w.image || null;
+  pendingImage = w.image || null; pendingPhoto = w.photo || null;
   renderCatPicker();
   renderDetailFields(w.detail);
   renderStarInput();
@@ -1858,7 +1875,7 @@ function addWishFromRecord(id){
   var ok = addWishItem({
     category: r.category, name: r.name, disp: r.disp || "", abv: r.abv!=null ? r.abv : null, origin: r.origin || "",
     taste: r.taste ? JSON.parse(JSON.stringify(r.taste)) : null, detail: JSON.parse(JSON.stringify(r.detail || {})),
-    image: r.image || null, memo: "", tags: []
+    image: r.image || null, photo: r.photo || null, memo: "", tags: []
   });
   if(ok){ showToast("飲みたいに追加しました："+displayName(r.name)); renderHistory(); }
 }
@@ -1867,7 +1884,7 @@ function startConvertWish(id){
   resetForm();
   convertWishId = id;
   selectedCategory = w.category;
-  pendingImage = w.image || null;
+  pendingImage = w.image || null; pendingPhoto = w.photo || null;
   renderCatPicker();
   renderDetailFields(w.detail);
   renderStarInput();
@@ -1939,7 +1956,7 @@ function renderWish(){
     var wopen = uiOpen[w.id] ? " open" : "";
     return '<div class="rec-card rc'+wopen+'" data-id="'+w.id+'" style="--cat-c:var('+cat.c+'); --cat-soft:var('+cat.soft+')">'
       + '<div class="rc-head" role="button" tabindex="0" aria-expanded="'+(wopen?'true':'false')+'">'
-      +   '<div class="rec-thumb">'+cat.icon+(w.image? '<img class="prod" src="'+escHtml(w.image)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : '')+'</div>'
+      +   '<div class="rec-thumb">'+cat.icon+((w.photo||w.image)? '<img class="prod" src="'+escHtml(w.photo||w.image)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : '')+'</div>'
       +   '<div class="rc-main"><div class="rc-name">'+escHtml(displayName(w.name))+'</div>'
       +     '<div class="rc-sub"><span style="color:var(--cat-c);font-weight:800">'+cat.label+'</span>'
       +     (w.origin? '<span class="rc-o">'+ICONS.pin+escHtml(w.origin)+'</span>' : '')
@@ -2543,11 +2560,15 @@ function renderTasteMap(){
   var sp0 = all.filter(function(p){ return p.id===uiMapSel; })[0], popHtml = "";
   if(sp0 && m.selPos){
     var pr = sp0.rec, pc = CAT_BY_ID[pr.category] || CATEGORIES[0], pw = sp0.shape==="d";
-    popHtml = '<div class="tm-pop" id="tmPop"><button type="button" class="tp-close" id="tmPopClose" aria-label="閉じる"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3 L11 11 M11 3 L3 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button><div class="tp-name">'+escHtml(shortName(pr.name, pr.category, pr.disp))+'</div>'+(sakeProduct(pr.name, pr.category, pr.disp) ? '<div class="tp-prod">'+escHtml(sakeProduct(pr.name, pr.category, pr.disp))+'</div>' : '')
+    var ownPh = pr.photo || "", popImg = ownPh || pr.image || "", pidAttr = ' data-id="'+escHtml(String(pr.id))+'" data-wish="'+(pw ? 1 : 0)+'"';
+    var imgHtml = popImg ? '<div class="tp-img'+(ownPh ? ' own' : '')+'"><img src="'+escHtml(popImg)+'" alt="" onerror="this.parentNode.style.display=\'none\'"></div>' : '';
+    var photoRow = '<div class="tp-photo-row"><button type="button" class="tp-photo" id="tmPopPhoto"'+pidAttr+'>'+ICONS.camera+(ownPh ? '写真を変更' : '自分の写真を追加')+'</button>'+(ownPh ? '<button type="button" class="tp-photo del" id="tmPopPhotoDel"'+pidAttr+'>削除</button>' : '')+'</div>';
+    popHtml = '<div class="tm-pop'+(popImg ? ' has-img' : '')+'" id="tmPop"><button type="button" class="tp-close" id="tmPopClose" aria-label="閉じる"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3 L11 11 M11 3 L3 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button>'+imgHtml+'<div class="tp-name">'+escHtml(shortName(pr.name, pr.category, pr.disp))+'</div>'+(sakeProduct(pr.name, pr.category, pr.disp) ? '<div class="tp-prod">'+escHtml(sakeProduct(pr.name, pr.category, pr.disp))+'</div>' : '')
       + '<div class="tp-sub"><span style="color:var('+pc.c+')">'+pc.label+'</span>'+typeChips(pr, pc)+(pw ? '<span class="tp-wish">◆ 飲みたい</span>' : '<span class="tp-star">'+starsStr(pr.rating)+'</span>')+(pr.origin ? '<span>'+escHtml(pr.origin)+'</span>' : '')+'</div>'
       + (skView
         ? snTags(sp0.t.sn)+'<div class="sn-rows">'+SAKE_LABELS.map(function(l,i){ var v = sp0.t.sn[i]; return '<div class="sn-row"><span>'+l+'</span><div class="sn-bar"><i style="width:'+Math.min(100,v/90*100)+'%"></i><b style="left:'+Math.min(100,SAKE_DB.mean[i]/90*100)+'%"></b></div><em>'+v+'</em></div>'; }).join('')+'</div><div class="sn-cap">黒い線は、さけのわ全銘柄の平均</div>'
         : '<div class="tp-taste">'+escHtml(tasteText(pr.taste))+'</div>'+(pr.taste && pr.taste.est ? '<div class="sn-cap">'+(pr.taste.low ? '仮置き(手掛かりがなく標準の位置)' : '予想(銘柄名・種類から)')+'</div>' : ''))
+      + photoRow
       + '<button type="button" class="tp-edit" id="tmPopEdit" data-id="'+escHtml(String(pr.id))+'" data-wish="'+(pw ? 1 : 0)+'">編集する</button>'
       + '</div>';
   }
@@ -2578,7 +2599,25 @@ document.getElementById("tasteMapFilter").addEventListener("click", function(e){
   var b = e.target.closest(".filter-chip"); if(!b) return;
   uiMapFilter = b.dataset.id; uiMapSel = null; mapAnim = true; renderTasteMap();
 });
+var tmPhotoTarget = null;
+document.getElementById("tmPhotoInput").addEventListener("change", function(){
+  var f = this.files && this.files[0], t = tmPhotoTarget; this.value = "";
+  if(!f || !t) return;
+  shrinkPhotoFile(f, function(url){
+    var list = t.wish ? state.wish : state.records, rec = list.filter(function(x){ return x.id===t.id; })[0];
+    if(!rec) return;
+    rec.photo = url; saveState(); renderTasteMap(); showToast("写真を追加しました");
+  });
+});
 document.getElementById("tasteMapWrap").addEventListener("click", function(e){
+  var pb = e.target.closest("#tmPopPhoto");
+  if(pb){ tmPhotoTarget = { id:pb.dataset.id, wish:pb.dataset.wish==="1" }; document.getElementById("tmPhotoInput").click(); return; }
+  var pd = e.target.closest("#tmPopPhotoDel");
+  if(pd){
+    var dl = pd.dataset.wish==="1" ? state.wish : state.records, dr = dl.filter(function(x){ return x.id===pd.dataset.id; })[0];
+    if(dr && confirm("自分の写真を削除しますか？")){ dr.photo = null; saveState(); renderTasteMap(); showToast("写真を削除しました"); }
+    return;
+  }
   var eb = e.target.closest("#tmPopEdit");
   if(eb){ var eid = eb.dataset.id, ew = eb.dataset.wish==="1"; uiMapSel = null; if(ew) startEditWish(eid); else startEdit(eid); editFromMap = true; return; }
   if(e.target.closest("#tmPopClose")){ uiMapSel = null; renderTasteMap(); return; }
